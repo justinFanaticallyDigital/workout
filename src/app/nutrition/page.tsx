@@ -21,7 +21,7 @@ export default async function NutritionPage() {
     prisma.nutritionTarget.findFirst({ where: { userId, isActive: true, blockId: null, goalId: null }, orderBy: { createdAt: "desc" } }),
     prisma.savedDay.count({ where: { userId } }),
     prisma.savedMeal.count({ where: { userId } }),
-    prisma.foodItem.count({ where: { OR: [{ userId }, { userId: null }] } }),
+    prisma.foodItem.count({ where: { OR: [{ userId }, { userId: null }], parentId: null } }),
     prisma.meal.findMany({ where: { userId, date: new Date(today) }, include: { items: { include: { foodItem: true } } } }),
     prisma.mealPlan.findMany({ where: { userId, isActive: true }, include: PLAN_INCLUDE, orderBy: { createdAt: "desc" } }),
     prisma.mealPlan.count({ where: { userId, isActive: false } }),

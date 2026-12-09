@@ -59,7 +59,7 @@ export default function MealBuilder({ meal: initial, templates, backHref, backLa
     const prev = meal;
     setMeal((m) => withItems(m, items));
     try {
-      setMeal(await patch({ ...extra, items: items.map((i) => ({ foodItemId: i.foodItemId, quantity: i.quantity, role: i.role })) }));
+      setMeal(await patch({ ...extra, items: items.map((i) => ({ foodItemId: i.foodItemId, quantity: i.quantity, unit: i.unit, role: i.role })) }));
     } catch (e) {
       setMeal(prev);
       fail(e);
@@ -103,8 +103,8 @@ export default function MealBuilder({ meal: initial, templates, backHref, backLa
     await commitItems(items);
     setQtyIdx(idx);
   };
-  const setQty = async (idx: number, quantity: number) => {
-    const items = meal.items.map((it, i) => (i === idx ? mkItem(it.food, quantity, it.role) : it));
+  const setQty = async (idx: number, quantity: number, unit: string | null) => {
+    const items = meal.items.map((it, i) => (i === idx ? mkItem(it.food, quantity, it.role, unit) : it));
     setQtyIdx(null);
     await commitItems(items);
   };
@@ -283,7 +283,7 @@ export default function MealBuilder({ meal: initial, templates, backHref, backLa
       </StickyBar>
 
       <FoodPickerSheet open={picker !== null} onClose={() => setPicker(null)} onPick={onPickFood} title={picker?.replaceIdx !== null && picker?.replaceIdx !== undefined ? "Swap food" : picker?.role ? `Pick ${SLOT_LABEL[picker.role] ?? picker.role}` : "Add ingredient"} />
-      <QtySheet open={qtyItem !== null} onClose={() => setQtyIdx(null)} food={qtyItem?.food ?? null} quantity={qtyItem?.quantity ?? 1} onSave={(q) => (qtyIdx !== null ? setQty(qtyIdx, q) : undefined)} />
+      <QtySheet open={qtyItem !== null} onClose={() => setQtyIdx(null)} food={qtyItem?.food ?? null} quantity={qtyItem?.quantity ?? 1} unit={qtyItem?.unit ?? null} onSave={(q, u) => (qtyIdx !== null ? setQty(qtyIdx, q, u) : undefined)} />
       <TemplateSheet open={templateOpen} onClose={() => setTemplateOpen(false)} templates={templates} currentId={meal.templateId} onPick={onPickTemplate} />
       <Sheet open={menuItem !== null} onClose={() => setMenuIdx(null)} title={menuItem?.food.name ?? ""}>
         {menuItem && menuIdx !== null && (
@@ -355,13 +355,14 @@ export default function MealBuilder({ meal: initial, templates, backHref, backLa
 
 /* ── helpers ── */
 
-function mkItem(food: FoodView, quantity: number, role: string | null): ItemView {
+function mkItem(food: FoodView, quantity: number, role: string | null, unit: string | null = null): ItemView {
   return {
     id: `local-${food.id}-${role ?? "x"}-${Math.random().toString(36).slice(2, 8)}`,
     foodItemId: food.id,
     quantity,
+    unit,
     role,
-    portion: portionLabel(food, quantity),
+    portion: portionLabel(food, quantity, unit),
     macros: roundMacros(foodMacros(food, quantity)),
     food,
   };

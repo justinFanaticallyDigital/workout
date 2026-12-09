@@ -15,12 +15,16 @@ export interface FoodView {
   carbs: number;
   fat: number;
   source: string;
+  /** Generic food this is a specific item of; null = generic / standalone. */
+  parentId: string | null;
 }
 
 export interface ItemView {
   id: string;
   foodItemId: string;
   quantity: number;
+  /** Display unit chosen for the portion; null = the food's serving unit. */
+  unit: string | null;
   role: string | null;
   portion: string;
   macros: Macros;
@@ -91,8 +95,9 @@ interface RawFood {
   carbs: unknown;
   fat: unknown;
   source: string;
+  parentId?: string | null;
 }
-interface RawItem { id: string; foodItemId: string; quantity: unknown; role: string | null; foodItem: RawFood }
+interface RawItem { id: string; foodItemId: string; quantity: unknown; unit?: string | null; role: string | null; foodItem: RawFood }
 interface RawTemplate { id: string; slug: string; name: string; slots: { role: string; required: boolean; sortOrder: number; hint: string | null }[] }
 interface RawMeal {
   id: string;
@@ -128,6 +133,7 @@ export function toFoodView(f: RawFood): FoodView {
     carbs: num(f.carbs),
     fat: num(f.fat),
     source: f.source,
+    parentId: f.parentId ?? null,
   };
 }
 
@@ -137,8 +143,9 @@ export function toItemView(it: RawItem): ItemView {
     id: it.id,
     foodItemId: it.foodItemId,
     quantity: num(it.quantity),
+    unit: it.unit ?? null,
     role: it.role,
-    portion: portionLabel(food, it.quantity),
+    portion: portionLabel(food, it.quantity, it.unit ?? null),
     macros: roundMacros(foodMacros(food, it.quantity)),
     food,
   };

@@ -575,12 +575,16 @@ model FoodItem {
   fiber       Decimal? @default(0)
   sugar       Decimal? @default(0)
   sodium      Decimal? @default(0)
-  source      String   @default("custom") // custom, usda, openfoodfacts
+  source      String   @default("custom") // custom, usda, openfoodfacts, guide, label-scan
   externalId  String?  @map("external_id")
   isCustom    Boolean  @default(true) @map("is_custom")
   createdAt   DateTime @default(now()) @map("created_at")
+  // v2: a specific item (brand / variety) under a generic food. null = generic / standalone.
+  parentId    String?  @map("parent_id") @db.Uuid
 
   user          User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent        FoodItem?      @relation("FoodVariants", fields: [parentId], references: [id], onDelete: SetNull)
+  variants      FoodItem[]     @relation("FoodVariants")
   mealItems     MealItem[]
   mealPlanItems MealPlanItem[]
   savedMealItems SavedMealItem[]
@@ -588,6 +592,7 @@ model FoodItem {
   @@index([userId])
   @@index([barcode])
   @@index([name])
+  @@index([parentId])
   @@map("food_items")
 }
 
@@ -1221,6 +1226,7 @@ model SavedMealItem {
   mealId     String        @map("meal_id") @db.Uuid
   foodItemId String        @map("food_item_id") @db.Uuid
   quantity   Decimal       @default(1) // × FoodItem.servingSize
+  unit       String?       // display unit chosen in the Qty sheet (same family as the food's servingUnit); null = the food's unit
   role       MealSlotRole? // frame slot this item fills; null = extra
   sortOrder  Int           @default(0) @map("sort_order")
 

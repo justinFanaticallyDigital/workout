@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Btn, Card, ScreenHeader, Stamp } from "@/components/kit";
 import { useToast } from "@/components/ui/Toast";
 import { SLOT_LABEL } from "@/lib/nutrition-view";
-import { clearScan, loadScan, scanHref, type ScanHandoff } from "../../_components/scan-store";
+import { clearScan, loadScan, scanHref, type ScanHandoff, type ScanPrefill } from "../../_components/scan-store";
 
 type FieldKey = "servingSize" | "calories" | "fat" | "saturatedFat" | "carbs" | "fiber" | "sugar" | "protein" | "sodium";
 
@@ -31,9 +31,10 @@ interface ParsedLabel {
 type Phase = "loading" | "parsing" | "ready" | "empty";
 
 /**
- * Label review — the parsed (or blank) nutrition facts as an editable form.
- * Saving creates a FoodItem (source "label-scan") and, when the scan started
- * from a meal slot, fills that slot.
+ * Label / barcode review — the parsed, looked-up or blank nutrition facts as an
+ * editable form. Saving creates a FoodItem (source "label-scan" / "barcode"; a
+ * barcode already in the library updates that row), files it under the generic
+ * food the scan started from, and fills the meal slot that started it.
  */
 export default function LabelReviewPage() {
   const router = useRouter();
@@ -61,6 +62,7 @@ export default function LabelReviewPage() {
         .then((m) => setMealName(m?.name ?? null))
         .catch(() => undefined);
     }
+    if (h.prefill) applyPrefill(h.prefill);
     if (!h.image) {
       setPhase("ready");
       return;
@@ -88,6 +90,18 @@ export default function LabelReviewPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const applyPrefill = (f: ScanPrefill) => {
+    const str = (v: unknown) => (v === null || v === undefined || v === "" ? "" : String(v));
+    if (f.name) setName(String(f.name));
+    if (f.brand) setBrand(String(f.brand));
+    if (f.servingUnit) setUnit(String(f.servingUnit));
+    setValues((v) => {
+      const next = { ...v };
+      for (const { key } of FIELDS) next[key] = str(f[key]);
+      return next;
+    });
+  };
+
   const apply = (p: ParsedLabel) => {
     const f = p.fields ?? {};
     const str = (v: unknown) => (v === null || v === undefined || v === "" ? "" : String(v));
@@ -113,35 +127,37 @@ export default function LabelReviewPage() {
     if (!name.trim() || saving) return;
     setSaving(true);
     try {
-      const res = await fetch("/api/nutrition/foods", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          brand: brand.trim() || null,
-          servingSize: num(values.servingSize) ?? 1,
-          servingUnit: unit.trim() || "g",
-          calories: num(values.calories) ?? 0,
-          fat: num(values.fat) ?? 0,
-          saturatedFat: num(values.saturatedFat),
-          carbs: num(values.carbs) ?? 0,
-          fiber: num(values.fiber),
-          sugar: num(values.sugar),
-          protein: num(values.protein) ?? 0,
-          sodium: num(values.sodium),
-          source: "label-scan",
-        }),
-      });
-      if (!res.ok) throw new Error("Couldn't save the food.");
+      const fields = {
+        name: name.trim(),
+        brand: brand.trim() || null,
+        servingSize: num(values.servingSize) ?? 1,
+        servingUnit: unit.trim() || "g",
+        calories: num(values.calories) ?? 0,
+        fat: num(values.fat) ?? 0,
+        saturatedFat: num(values.saturatedFat),
+        carbs: num(values.carbs) ?? 0,
+        fiber: num(values.fiber),
+        sugar: num(values.sugar),
+        protein: num(values.protein) ?? 0,
+        sodium: num(values.sodium),
+        barcode: handoff?.barcode ?? null,
+        // Only a scan started from a generic food's page files the row; a plain library scan leaves an existing row where it is.
+        ...(handoff?.parentId ? { parentId: handoff.parentId } : {}),
+      };
+      // A barcode already in the library updates that row (a shared row comes back as the user's own copy).
+      const res = handoff?.existingId
+        ? await fetch(`/api/nutrition/foods/${handoff.existingId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields) })
+        : await fetch("/api/nutrition/foods", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...fields, source: handoff?.barcode ? "barcode" : "label-scan" }) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't save the food.");
       const food = await res.json();
 
       if (handoff?.mealId) {
         const mealRes = await fetch(`/api/nutrition/saved-meals/${handoff.mealId}`);
         if (mealRes.ok) {
           const meal = await mealRes.json();
-          const items: { foodItemId: string; quantity: number; role: string | null }[] = (meal.items ?? []).map((it: { foodItemId: string; quantity: unknown; role: string | null }) => ({ foodItemId: it.foodItemId, quantity: Number(it.quantity) || 1, role: it.role }));
+          const items: { foodItemId: string; quantity: number; unit: string | null; role: string | null }[] = (meal.items ?? []).map((it: { foodItemId: string; quantity: unknown; unit?: string | null; role: string | null }) => ({ foodItemId: it.foodItemId, quantity: Number(it.quantity) || 1, unit: it.unit ?? null, role: it.role }));
           const slotIdx = handoff.role ? items.findIndex((it) => it.role === handoff.role) : -1;
-          const entry = { foodItemId: food.id as string, quantity: 1, role: handoff.role ?? null };
+          const entry = { foodItemId: food.id as string, quantity: 1, unit: null, role: handoff.role ?? null };
           if (slotIdx >= 0) items[slotIdx] = entry;
           else items.push(entry);
           const patch = await fetch(`/api/nutrition/saved-meals/${handoff.mealId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
@@ -149,7 +165,7 @@ export default function LabelReviewPage() {
         }
       }
       clearScan();
-      toast.success(`${food.name} saved${handoff?.mealId ? " and added" : ""}`);
+      toast.success(`${food.name} saved${handoff?.mealId ? " and added" : handoff?.parentName ? ` under ${handoff.parentName}` : ""}`);
       router.push(handoff?.back ?? "/nutrition/foods");
       router.refresh();
     } catch (e) {
@@ -158,8 +174,10 @@ export default function LabelReviewPage() {
     }
   };
 
-  const retakeHref = scanHref({ mealId: handoff?.mealId, role: handoff?.role, back: handoff?.back });
-  const context = mealName ? `${mealName}${handoff?.role ? ` · ${SLOT_LABEL[handoff.role] ?? handoff.role}` : ""} · 1 serving` : null;
+  const retakeHref = scanHref({ mealId: handoff?.mealId, role: handoff?.role, parentId: handoff?.parentId, back: handoff?.back });
+  const context = mealName ? `${mealName}${handoff?.role ? ` · ${SLOT_LABEL[handoff.role] ?? handoff.role}` : ""} · 1 serving` : handoff?.parentName ? `${handoff.parentName} · specific item` : null;
+  const byBarcode = !!handoff?.barcode;
+  const title = byBarcode ? "Review product" : "Review label";
 
   if (phase === "empty") {
     return (
@@ -185,13 +203,21 @@ export default function LabelReviewPage() {
 
   return (
     <div className="pb-10">
-      <ScreenHeader title="Review label" back={{ href: retakeHref, label: "Scan" }} right={<Stamp>{phase === "parsing" ? "Reading…" : `${filled} fields`}</Stamp>} />
+      <ScreenHeader title={title} back={{ href: retakeHref, label: "Scan" }} right={<Stamp>{phase === "parsing" ? "Reading…" : `${filled} fields`}</Stamp>} />
+      {byBarcode && (
+        <div className="px-5 pb-3 font-data text-[10.5px] uppercase tracking-[0.12em] text-ft-dim">
+          Barcode · {handoff?.barcode}
+          {handoff?.existingId ? " · in library" : handoff?.prefill ? " · Open Food Facts" : " · not found, type the label"}
+        </div>
+      )}
 
       <div className="flex gap-3 px-5 pb-3.5">
         <div className="flex h-[112px] w-[84px] flex-shrink-0 items-end justify-center overflow-hidden rounded-ft-md border border-ft-border bg-ft-surface-alt pb-1.5 font-data text-[9px] tracking-[0.1em] text-ft-dim" style={handoff?.image ? undefined : { background: "repeating-linear-gradient(45deg, rgb(var(--ft-surface-alt)) 0 8px, rgb(var(--ft-surface)) 8px 16px)" }}>
           {handoff?.image ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={handoff.image} alt="Label capture" className="h-full w-full object-cover" />
+          ) : byBarcode ? (
+            "BARCODE"
           ) : (
             "MANUAL"
           )}
