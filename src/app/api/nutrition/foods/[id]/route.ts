@@ -4,8 +4,8 @@ import { requireAuth } from "@/lib/auth-helpers";
 
 export const dynamic = "force-dynamic";
 
-const NUMERIC = ["servingSize", "calories", "protein", "carbs", "fat", "saturatedFat", "fiber", "sugar", "sodium"] as const;
-const OPTIONAL_NUMERIC = new Set<string>(["saturatedFat", "fiber", "sugar", "sodium"]);
+const NUMERIC = ["servingSize", "servingGrams", "calories", "protein", "carbs", "fat", "saturatedFat", "fiber", "sugar", "sodium"] as const;
+const OPTIONAL_NUMERIC = new Set<string>(["servingGrams", "saturatedFat", "fiber", "sugar", "sodium"]);
 
 const INCLUDE = {
   parent: { select: { id: true, name: true } },
@@ -84,6 +84,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         barcode: food.barcode,
         servingSize: food.servingSize,
         servingUnit: food.servingUnit,
+        servingGrams: food.servingGrams,
         calories: food.calories,
         protein: food.protein,
         carbs: food.carbs,

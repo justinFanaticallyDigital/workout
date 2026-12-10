@@ -566,6 +566,8 @@ model FoodItem {
   barcode     String?
   servingSize Decimal  @default(100) @map("serving_size")
   servingUnit String   @default("g") @map("serving_unit")
+  // v2: grams in one serving, for foods served by count or volume (1 scoop = 30 g) so portions can be set by weight
+  servingGrams Decimal? @map("serving_grams")
   calories    Decimal  @default(0)
   protein     Decimal  @default(0)
   carbs       Decimal  @default(0)
