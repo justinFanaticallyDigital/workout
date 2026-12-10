@@ -3,9 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-helpers";
 
 /**
- * GET /api/nutrition/foods?search=chicken&barcode=123
+ * GET /api/nutrition/foods?search=chicken | ?barcode=123 | ?mine=1
  * Search local food database + optionally USDA FoodData Central.
+ * `mine=1` lists the library: generic / standalone foods (parentId null) with their specific items in `variants`.
+ * Search and barcode hits may be specific items; they carry `parent: { id, name }`.
  */
+const PARENT_SELECT = { parent: { select: { id: true, name: true } } };
+
 export async function GET(request: NextRequest) {
   const [userId, authError] = await requireAuth();
   if (authError) return authError;
@@ -16,7 +20,9 @@ export async function GET(request: NextRequest) {
   // Search by barcode first
   if (barcode) {
     const food = await prisma.foodItem.findFirst({
-      where: { barcode },
+      where: { barcode, OR: [{ userId }, { userId: null }] },
+      include: PARENT_SELECT,
+      orderBy: { createdAt: "desc" },
     });
     if (food) {
       return NextResponse.json({ foods: [food], source: "local" });
@@ -47,6 +53,7 @@ export async function GET(request: NextRequest) {
             sodium: n.sodium_100g ? n.sodium_100g * 1000 : null, // convert to mg
             source: "openfoodfacts",
             externalId: barcode,
+            parent: null,
           };
           return NextResponse.json({ foods: [food], source: "openfoodfacts" });
         }
@@ -59,7 +66,12 @@ export async function GET(request: NextRequest) {
 
   // Library listing (no query): the user's own foods plus shared cached ones, same set the Nutrition tile counts.
   if (searchParams.get("mine") === "1" && search.length < 2) {
-    const foods = await prisma.foodItem.findMany({ where: { OR: [{ userId }, { userId: null }] }, orderBy: { name: "asc" }, take: 200 });
+    const foods = await prisma.foodItem.findMany({
+      where: { OR: [{ userId }, { userId: null }], parentId: null },
+      include: { variants: { where: { OR: [{ userId }, { userId: null }] }, orderBy: [{ brand: "asc" }, { name: "asc" }] } },
+      orderBy: { name: "asc" },
+      take: 300,
+    });
     return NextResponse.json({ foods, source: "local" });
   }
 
@@ -71,9 +83,10 @@ export async function GET(request: NextRequest) {
   // Search local database (user's custom foods + global cached foods)
   const localFoods = await prisma.foodItem.findMany({
     where: {
-      name: { contains: search, mode: "insensitive" },
-      OR: [{ userId }, { userId: null }, { isCustom: false }],
+      OR: [{ name: { contains: search, mode: "insensitive" } }, { brand: { contains: search, mode: "insensitive" } }],
+      AND: [{ OR: [{ userId }, { userId: null }, { isCustom: false }] }],
     },
+    include: PARENT_SELECT,
     take: 20,
     orderBy: { name: "asc" },
   });
@@ -84,7 +97,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Supplement with USDA FoodData Central (free API, no key needed for basic search)
-  let usdaFoods: typeof localFoods = [];
+  let usdaFoods: Record<string, unknown>[] = [];
   try {
     const usdaRes = await fetch(
       `https://api.nal.usda.gov/fdc/v1/foods/search?query=${encodeURIComponent(search)}&pageSize=10&dataType=Foundation,SR%20Legacy&api_key=DEMO_KEY`
@@ -111,6 +124,7 @@ export async function GET(request: NextRequest) {
           sodium: getNutrient("Sodium, Na") || null,
           source: "usda",
           externalId: String(f.fdcId),
+          parent: null,
         };
       });
     }
@@ -130,7 +144,8 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/nutrition/foods
- * Create a custom food item (or cache a USDA/OFF food).
+ * Create a custom food item (or cache a USDA/OFF food). `parentId` files it as a
+ * specific item under a generic food; such rows are always the user's own.
  */
 const EXTERNAL_SOURCES = new Set(["usda", "openfoodfacts"]);
 
@@ -143,12 +158,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "name is required" }, { status: 400 });
   }
 
+  let parentId: string | null = null;
+  if (body.parentId) {
+    const parent = await prisma.foodItem.findFirst({ where: { id: String(body.parentId), OR: [{ userId }, { userId: null }] }, select: { id: true, parentId: true } });
+    if (!parent) return NextResponse.json({ error: "Generic food not found" }, { status: 404 });
+    if (parent.parentId) return NextResponse.json({ error: "A specific item cannot hold items of its own" }, { status: 400 });
+    parentId = parent.id;
+  }
+
   const food = await prisma.foodItem.create({
     data: {
-      userId: EXTERNAL_SOURCES.has(body.source) ? null : userId,
+      userId: EXTERNAL_SOURCES.has(body.source) && !parentId ? null : userId,
+      parentId,
       name: body.name.trim(),
-      brand: body.brand ?? null,
-      barcode: body.barcode ?? null,
+      brand: body.brand ? String(body.brand).trim() || null : null,
+      barcode: body.barcode ? String(body.barcode).trim() || null : null,
       servingSize: body.servingSize ?? 100,
       servingUnit: body.servingUnit ?? "g",
       calories: body.calories ?? 0,
@@ -163,6 +187,7 @@ export async function POST(request: NextRequest) {
       externalId: body.externalId ?? null,
       isCustom: !EXTERNAL_SOURCES.has(body.source),
     },
+    include: PARENT_SELECT,
   });
 
   return NextResponse.json(food, { status: 201 });

@@ -8,6 +8,8 @@
  *   targets for a day = the day's override ?? the default NutritionTarget
  */
 
+import { convertAmount, roundAmount, unitKey, unitLabel } from "./units";
+
 export interface Macros {
   calories: number;
   protein: number;
@@ -104,14 +106,32 @@ export interface ServingLike {
   servingUnit: string;
 }
 
-/** Portion for an item: "3 whole", "80 g", "6 oz", "½ cup dry". */
-export function portionLabel(food: ServingLike, quantity: unknown): string {
+const COUNT_UNITS = ["whole", "each", "piece", "pieces", "slice", "slices", "large", "medium", "small", "serving", "servings", "egg", "eggs", "link", "links", "can", "scoop"];
+
+/**
+ * Portion for an item: "3 whole", "80 g", "6 oz", "½ cup dry". `unit` is the
+ * display unit an item was set in (same family as the food's serving unit);
+ * when it is null or cannot be converted, the food's own unit is used.
+ */
+export function portionLabel(food: ServingLike, quantity: unknown, unit: string | null = null): string {
   const size = num(food.servingSize);
   const q = num(quantity);
-  const unit = food.servingUnit || "";
-  const countUnits = ["whole", "each", "piece", "pieces", "slice", "slices", "large", "medium", "small", "serving", "servings", "egg", "eggs", "link", "links", "can", "scoop"];
-  if (countUnits.includes(unit.toLowerCase())) return `${fmtQty(size * q)} ${unit}`.trim();
+  const foodUnit = food.servingUnit || "";
   const amount = size * q;
-  if (unit === "g" || unit === "ml") return `${Math.round(amount)} ${unit}`;
-  return `${fmtQty(amount)} ${unit}`.trim();
+  if (COUNT_UNITS.includes(foodUnit.toLowerCase())) return `${fmtQty(amount)} ${foodUnit}`.trim();
+  if (unit && unitKey(unit) && unitKey(unit) !== unitKey(foodUnit)) {
+    const converted = convertAmount(amount, foodUnit, unit);
+    if (converted !== null) return `${fmtAmount(converted, unit)} ${unitLabel(unit)}`.trim();
+  }
+  return `${fmtAmount(amount, foodUnit)} ${foodUnit}`.trim();
+}
+
+/** Amount in a unit: whole g / ml, "½" style for cups and spoons, otherwise up to 2 decimals. */
+export function fmtAmount(amount: number, unit: string | null | undefined): string {
+  const k = unitKey(unit);
+  if (k === "g" || k === "ml") return String(Math.round(amount));
+  if (k === "cup" || k === "tbsp" || k === "tsp") return fmtQty(amount);
+  if (k === null) return fmtQty(amount);
+  const r = roundAmount(amount, unit);
+  return String(r).replace(/\.0+$/, "");
 }
