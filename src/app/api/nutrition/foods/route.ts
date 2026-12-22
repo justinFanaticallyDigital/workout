@@ -10,6 +10,65 @@ import { requireAuth } from "@/lib/auth-helpers";
  */
 const PARENT_SELECT = { parent: { select: { id: true, name: true } } };
 
+/**
+ * Map an Open Food Facts product onto the FoodItem shape. OFF nutriments come
+ * per 100 g/ml (`*_100g`) and, when the contributor entered them, per serving
+ * (`*_serving`). The row's facts must match its `servingSize`, so per-serving
+ * values are used when the serving is known, per-100g values are scaled to
+ * the serving otherwise, and a product with no serving is stored per 100.
+ */
+function offNum(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : parseFloat(String(v));
+  return Number.isFinite(n) ? n : null;
+}
+
+function offProductToFood(p: Record<string, unknown>, barcode: string) {
+  const n = (p.nutriments ?? {}) as Record<string, unknown>;
+  const servingQty = offNum(p.serving_quantity);
+  const servingUnitRaw = String(p.serving_quantity_unit ?? "").toLowerCase();
+  const servingUnit = servingUnitRaw === "ml" || /\(\s*[\d.,]+\s*ml\s*\)/i.test(String(p.serving_size ?? "")) ? "ml" : "g";
+  const hasServing = servingQty !== null && servingQty > 0;
+  const scale = hasServing ? servingQty / 100 : 1;
+
+  // Per-serving value when OFF has one, else per-100g scaled to the serving.
+  const pick = (key: string): number | null => {
+    const perServing = hasServing ? offNum(n[`${key}_serving`]) : null;
+    if (perServing !== null) return perServing;
+    const per100 = offNum(n[`${key}_100g`]);
+    return per100 === null ? null : per100 * scale;
+  };
+  const round = (v: number | null, places = 1) =>
+    v === null ? null : Math.round(v * 10 ** places) / 10 ** places;
+
+  // kcal, falling back to kJ when OFF only has energy in kJ.
+  let calories = pick("energy-kcal");
+  if (calories === null) {
+    const kj = pick("energy");
+    calories = kj === null ? null : kj / 4.184;
+  }
+  const sodium = pick("sodium"); // grams on OFF
+
+  return {
+    id: null,
+    name: (p.product_name as string) || "Unknown",
+    brand: (p.brands as string) || null,
+    barcode,
+    servingSize: hasServing ? servingQty : 100,
+    servingUnit,
+    calories: Math.round(calories ?? 0),
+    protein: round(pick("proteins")) ?? 0,
+    carbs: round(pick("carbohydrates")) ?? 0,
+    fat: round(pick("fat")) ?? 0,
+    saturatedFat: round(pick("saturated-fat")),
+    fiber: round(pick("fiber")),
+    sugar: round(pick("sugars")),
+    sodium: sodium === null ? null : Math.round(sodium * 1000), // mg
+    source: "openfoodfacts",
+    externalId: barcode,
+  };
+}
+
 export async function GET(request: NextRequest) {
   const [userId, authError] = await requireAuth();
   if (authError) return authError;
@@ -35,26 +94,7 @@ export async function GET(request: NextRequest) {
       if (offRes.ok) {
         const offData = await offRes.json();
         if (offData.status === 1 && offData.product) {
-          const p = offData.product;
-          const n = p.nutriments ?? {};
-          const food = {
-            id: null,
-            name: p.product_name ?? "Unknown",
-            brand: p.brands ?? null,
-            barcode,
-            servingSize: p.serving_quantity ?? 100,
-            servingUnit: "g",
-            calories: n["energy-kcal_100g"] ?? 0,
-            protein: n.proteins_100g ?? 0,
-            carbs: n.carbohydrates_100g ?? 0,
-            fat: n.fat_100g ?? 0,
-            fiber: n.fiber_100g ?? null,
-            sugar: n.sugars_100g ?? null,
-            sodium: n.sodium_100g ? n.sodium_100g * 1000 : null, // convert to mg
-            source: "openfoodfacts",
-            externalId: barcode,
-            parent: null,
-          };
+          const food = { ...offProductToFood(offData.product, barcode), parent: null };
           return NextResponse.json({ foods: [food], source: "openfoodfacts" });
         }
       }
