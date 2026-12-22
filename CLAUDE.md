@@ -163,7 +163,7 @@ Light mint paper, porcelain cards, atomic teal accent, coral and gold secondarie
 | Camera screen bg / text / muted | `ft-cam-bg` / `ft-cam-text` / `ft-cam-muted` | `#141D1B` / `#E9EFEC` / `#9FB0AA` |
 
 ### Type
-Loaded with `next/font/google` in `layout.tsx`, exposed as `--ft-font-display` / `--ft-font-data` / `--ft-font-body` and the `font-display` / `font-data` / `font-body` utilities.
+Self-hosted latin woff2 files in `src/app/fonts/`, loaded with `next/font/local` in `layout.tsx` (never `next/font/google`: its build-time fetch breaks on Google edge URL changes), exposed as `--ft-font-display` / `--ft-font-data` / `--ft-font-body` and the `font-display` / `font-data` / `font-body` utilities.
 - **Audiowide** (display): screen titles only. 21px uppercase, tracking .04em, line-height 1.1. Logger title 16px, camera title 15px.
 - **Oxanium** (data): every number, label, stamp, button and tab label; tabular figures. Big stat 36/700 (targets kcal) and 30/700 (stat cards); card title 14.5–15/700; row title 13.5–14/600; eyebrow 9–10.5 uppercase tracking .14–.18em in textTertiary; link 11/600 uppercase .14em teal followed by " ›".
 - **Jost** (body): descriptions and item names, 12.5–14px, textSecondary.

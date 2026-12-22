@@ -1,14 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Audiowide, Jost, Oxanium } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { BottomNav, MainFrame } from "@/components/kit";
 import { ToastProvider } from "@/components/ui/Toast";
 import SessionProvider from "@/components/SessionProvider";
 import OfflineSyncProvider from "@/components/OfflineSyncProvider";
 
-const audiowide = Audiowide({ weight: "400", subsets: ["latin"], variable: "--font-audiowide", display: "swap" });
-const oxanium = Oxanium({ weight: ["400", "500", "600", "700"], subsets: ["latin"], variable: "--font-oxanium", display: "swap" });
-const jost = Jost({ weight: ["400", "500", "600", "700"], subsets: ["latin"], variable: "--font-jost", display: "swap" });
+// Self-hosted latin subsets (Google Fonts woff2, variable weight axes). Loading them
+// through next/font/google fetches CSS at build time, and Google's edge-dependent
+// font URLs can break that parser; local files make the build hermetic.
+const audiowide = localFont({ src: "./fonts/audiowide-latin.woff2", weight: "400", variable: "--font-audiowide", display: "swap" });
+const oxanium = localFont({ src: "./fonts/oxanium-latin.woff2", weight: "200 800", variable: "--font-oxanium", display: "swap" });
+const jost = localFont({ src: "./fonts/jost-latin.woff2", weight: "100 900", variable: "--font-jost", display: "swap" });
 
 export const metadata: Metadata = {
   title: "FitTrack",
