@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Btn, Sheet } from "@/components/kit";
 import { useToast } from "@/components/ui/Toast";
+import { unitFamily } from "@/lib/units";
 
 /** A food row as returned by /api/nutrition/foods — id is null for USDA / Open Food Facts hits that haven't been saved locally yet. */
 export interface Food {
@@ -12,6 +13,8 @@ export interface Food {
   barcode?: string | null;
   servingSize: number;
   servingUnit: string;
+  /** Grams in one serving (count / volume foods); null = unknown. */
+  servingGrams?: number | null;
   calories: number;
   protein: number;
   carbs: number;
@@ -59,14 +62,17 @@ export default function NewFoodSheet({ open, onClose, onSaved, parentId = null, 
   const [brand, setBrand] = useState("");
   const [unit, setUnit] = useState("g");
   const [v, setV] = useState<Values>(EMPTY);
+  const [grams, setGrams] = useState("");
   const [saving, setSaving] = useState(false);
   const editing = !!food?.id;
+  const byWeight = unitFamily(unit) === "weight";
 
   useEffect(() => {
     if (!open) return;
     setName(food?.name ?? "");
     setBrand(food?.brand ?? "");
     setUnit(food?.servingUnit ?? "g");
+    setGrams(food?.servingGrams ? String(food.servingGrams) : "");
     setV(food ? fromFood(food) : EMPTY);
   }, [open, food]);
 
@@ -78,6 +84,7 @@ export default function NewFoodSheet({ open, onClose, onSaved, parentId = null, 
       brand: brand.trim() || null,
       servingSize: Number(v.servingSize) || 1,
       servingUnit: unit.trim() || "g",
+      servingGrams: byWeight ? null : Number(grams) || null,
       calories: Number(v.calories) || 0,
       fat: Number(v.fat) || 0,
       carbs: Number(v.carbs) || 0,
@@ -127,6 +134,15 @@ export default function NewFoodSheet({ open, onClose, onSaved, parentId = null, 
             </span>
           </label>
         ))}
+        {!byWeight && (
+          <label className="rounded-ft-md border border-ft-border bg-ft-surface-raised px-3 py-2">
+            <span className="t-eyebrow !text-[8.5px]">Serving weight</span>
+            <span className="mt-0.5 flex items-baseline gap-1">
+              <input inputMode="decimal" value={grams} onChange={(e) => setGrams(e.target.value.replace(/[^\d.]/g, ""))} className="w-full bg-transparent font-data text-[18px] font-bold text-ft-white outline-none placeholder:text-ft-dim" placeholder="—" aria-label="Grams in one serving" />
+              <span className="font-data text-[10px] text-ft-dim">g</span>
+            </span>
+          </label>
+        )}
       </div>
     </Sheet>
   );

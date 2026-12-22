@@ -175,6 +175,7 @@ export async function POST(request: NextRequest) {
       barcode: body.barcode ? String(body.barcode).trim() || null : null,
       servingSize: body.servingSize ?? 100,
       servingUnit: body.servingUnit ?? "g",
+      servingGrams: Number(body.servingGrams) > 0 ? Number(body.servingGrams) : null,
       calories: body.calories ?? 0,
       protein: body.protein ?? 0,
       carbs: body.carbs ?? 0,

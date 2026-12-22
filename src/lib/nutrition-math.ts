@@ -8,7 +8,7 @@
  *   targets for a day = the day's override ?? the default NutritionTarget
  */
 
-import { convertAmount, roundAmount, unitKey, unitLabel } from "./units";
+import { convertAmount, roundAmount, unitFamily, unitKey, unitLabel } from "./units";
 
 export interface Macros {
   calories: number;
@@ -104,25 +104,62 @@ export function fmtQty(q: unknown): string {
 export interface ServingLike {
   servingSize: unknown;
   servingUnit: string;
+  /** Grams in one serving, for count / volume foods. */
+  servingGrams?: unknown;
 }
 
 const COUNT_UNITS = ["whole", "each", "piece", "pieces", "slice", "slices", "large", "medium", "small", "serving", "servings", "egg", "eggs", "link", "links", "can", "scoop"];
 
 /**
- * Portion for an item: "3 whole", "80 g", "6 oz", "½ cup dry". `unit` is the
- * display unit an item was set in (same family as the food's serving unit);
- * when it is null or cannot be converted, the food's own unit is used.
+ * How much of a food `quantity` servings is, in `unit`: the food's own unit,
+ * any unit of its family, or a weight unit through the food's serving weight.
+ * null when the unit cannot be reached (a volume unit for a weight food, or a
+ * weight unit for a count / volume food with no serving weight).
  */
-export function portionLabel(food: ServingLike, quantity: unknown, unit: string | null = null): string {
+export function amountInUnit(food: ServingLike, quantity: unknown, unit: string | null | undefined): number | null {
   const size = num(food.servingSize);
   const q = num(quantity);
+  const fk = unitKey(food.servingUnit);
+  const k = unitKey(unit);
+  if (!unit || !k || k === fk) return size * q;
+  if (fk && unitFamily(k) === unitFamily(fk)) return convertAmount(size * q, fk, k);
+  const grams = num(food.servingGrams);
+  if (unitFamily(k) === "weight" && grams > 0) return convertAmount(q * grams, "g", k);
+  return null;
+}
+
+/** Servings that make `amount` of a food in `unit`; the inverse of amountInUnit. */
+export function quantityFromAmount(food: ServingLike, amount: number, unit: string | null | undefined): number | null {
+  const size = num(food.servingSize);
+  if (size <= 0) return null;
+  const fk = unitKey(food.servingUnit);
+  const k = unitKey(unit);
+  if (!unit || !k || k === fk) return amount / size;
+  if (fk && unitFamily(k) === unitFamily(fk)) {
+    const inFood = convertAmount(amount, k, fk);
+    return inFood === null ? null : inFood / size;
+  }
+  const grams = num(food.servingGrams);
+  if (unitFamily(k) === "weight" && grams > 0) {
+    const g = convertAmount(amount, k, "g");
+    return g === null ? null : g / grams;
+  }
+  return null;
+}
+
+/**
+ * Portion for an item: "3 whole", "80 g", "6 oz", "½ cup dry". `unit` is the
+ * display unit an item was set in; when it is null or cannot be reached, the
+ * food's own unit is used.
+ */
+export function portionLabel(food: ServingLike, quantity: unknown, unit: string | null = null): string {
   const foodUnit = food.servingUnit || "";
-  const amount = size * q;
-  if (COUNT_UNITS.includes(foodUnit.toLowerCase())) return `${fmtQty(amount)} ${foodUnit}`.trim();
   if (unit && unitKey(unit) && unitKey(unit) !== unitKey(foodUnit)) {
-    const converted = convertAmount(amount, foodUnit, unit);
+    const converted = amountInUnit(food, quantity, unit);
     if (converted !== null) return `${fmtAmount(converted, unit)} ${unitLabel(unit)}`.trim();
   }
+  const amount = num(food.servingSize) * num(quantity);
+  if (COUNT_UNITS.includes(foodUnit.toLowerCase())) return `${fmtQty(amount)} ${foodUnit}`.trim();
   return `${fmtAmount(amount, foodUnit)} ${foodUnit}`.trim();
 }
 

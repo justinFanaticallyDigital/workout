@@ -57,13 +57,42 @@ const ALIASES: Record<string, string> = {
   cups: "cup",
 };
 
-/** Canonical key for a unit string, or null when it is a count unit. */
+/** Canonical key for a unit string, or null when it is a count unit. A qualifier after the unit is ignored ("cup dry", "oz cooked"). */
 export function unitKey(unit: string | null | undefined): string | null {
   const u = (unit ?? "").trim().toLowerCase();
   if (!u) return null;
-  if (UNITS[u]) return u;
-  const a = ALIASES[u];
-  return a && UNITS[a] ? a : null;
+  const direct = UNITS[u] ? u : ALIASES[u];
+  if (direct && UNITS[direct]) return direct;
+  const words = u.split(/\s+/);
+  for (const head of [words.slice(0, 2).join(" "), words[0]]) {
+    const k = UNITS[head] ? head : ALIASES[head];
+    if (k && UNITS[k]) return k;
+  }
+  return null;
+}
+
+/** Weight units offered on every portion, most used first. */
+export const WEIGHT_UNITS = ["g", "oz", "lb", "kg"];
+/** Volume units offered on a volume-served food. */
+export const VOLUME_UNITS = ["cup", "ml", "tbsp", "tsp", "fl oz"];
+
+/**
+ * Units a portion of a food can be set in: the food's own unit first, then the
+ * rest of its family, then the weight units (for a count or volume food those
+ * need the food's serving weight). Keys, except the first, which is the food's
+ * own unit string so a qualifier ("cup dry") survives.
+ */
+export function portionUnits(foodUnit: string): string[] {
+  const own = foodUnit.trim();
+  const k = unitKey(own);
+  const fam = k ? UNITS[k].family : null;
+  const out: string[] = [own];
+  const push = (u: string) => {
+    if (u !== k && !out.includes(u)) out.push(u);
+  };
+  if (fam === "volume") VOLUME_UNITS.forEach(push);
+  WEIGHT_UNITS.forEach(push);
+  return out;
 }
 
 export function unitFamily(unit: string | null | undefined): UnitFamily | null {
