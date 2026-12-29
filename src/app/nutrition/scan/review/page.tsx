@@ -63,6 +63,7 @@ export default function LabelReviewPage() {
         .catch(() => undefined);
     }
     if (h.prefill) applyPrefill(h.prefill);
+    if (h.prefillConfidence) setConfidence(h.prefillConfidence);
     if (!h.image) {
       setPhase("ready");
       return;

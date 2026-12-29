@@ -13,6 +13,8 @@ export interface ScanHandoff {
   /** Barcode mode: the code read, the fields found for it (library / Open Food Facts) and, for a library hit, its row id. */
   barcode?: string | null;
   prefill?: ScanPrefill | null;
+  /** Per-field 0–1 confidence for an Open Food Facts prefill; low fields get the CHECK pill. */
+  prefillConfidence?: Partial<Record<string, number>> | null;
   existingId?: string | null;
   /** Where to go once the food is saved. */
   back: string | null;

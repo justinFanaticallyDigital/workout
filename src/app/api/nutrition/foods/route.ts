@@ -16,12 +16,22 @@ const PARENT_SELECT = { parent: { select: { id: true, name: true } } };
  * (`*_serving`). The row's facts must match its `servingSize`, so per-serving
  * values are used when the serving is known, per-100g values are scaled to
  * the serving otherwise, and a product with no serving is stored per 100.
+ *
+ * OFF rows are crowd-sourced and the energy field is the one most often wrong
+ * (an older label's serving, kJ typed as kcal). Calories are therefore checked
+ * against the macros: a value outside the Atwater range (4·P + 4·C + 9·F, with
+ * and without the fibre deduction, ±8 %) is replaced by the Atwater estimate
+ * and the result carries `confidence` so the review form flags it with CHECK.
  */
 function offNum(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
   const n = typeof v === "number" ? v : parseFloat(String(v));
   return Number.isFinite(n) ? n : null;
 }
+
+/** Flagged on the review form below this (same threshold as the label reader). */
+const OFF_CHECK = 0.5;
+const OFF_SURE = 0.9;
 
 function offProductToFood(p: Record<string, unknown>, barcode: string) {
   const n = (p.nutriments ?? {}) as Record<string, unknown>;
@@ -30,24 +40,53 @@ function offProductToFood(p: Record<string, unknown>, barcode: string) {
   const servingUnit = servingUnitRaw === "ml" || /\(\s*[\d.,]+\s*ml\s*\)/i.test(String(p.serving_size ?? "")) ? "ml" : "g";
   const hasServing = servingQty !== null && servingQty > 0;
   const scale = hasServing ? servingQty / 100 : 1;
+  const confidence: Record<string, number> = { servingSize: hasServing ? OFF_SURE : OFF_CHECK };
 
   // Per-serving value when OFF has one, else per-100g scaled to the serving.
-  const pick = (key: string): number | null => {
+  const pick = (key: string, field: string): number | null => {
     const perServing = hasServing ? offNum(n[`${key}_serving`]) : null;
-    if (perServing !== null) return perServing;
+    if (perServing !== null) {
+      confidence[field] = OFF_SURE;
+      return perServing;
+    }
     const per100 = offNum(n[`${key}_100g`]);
-    return per100 === null ? null : per100 * scale;
+    if (per100 === null) return null;
+    confidence[field] = OFF_SURE;
+    return per100 * scale;
   };
   const round = (v: number | null, places = 1) =>
     v === null ? null : Math.round(v * 10 ** places) / 10 ** places;
 
+  const protein = pick("proteins", "protein");
+  const carbs = pick("carbohydrates", "carbs");
+  const fat = pick("fat", "fat");
+  const fiber = pick("fiber", "fiber");
+  const sugar = pick("sugars", "sugar");
+  const saturatedFat = pick("saturated-fat", "saturatedFat");
+  const sodium = pick("sodium", "sodium"); // grams on OFF
+
   // kcal, falling back to kJ when OFF only has energy in kJ.
-  let calories = pick("energy-kcal");
+  let calories = pick("energy-kcal", "calories");
   if (calories === null) {
-    const kj = pick("energy");
+    const kj = pick("energy", "calories");
     calories = kj === null ? null : kj / 4.184;
   }
-  const sodium = pick("sodium"); // grams on OFF
+
+  // Atwater cross-check against the macros.
+  if (protein !== null && carbs !== null && fat !== null) {
+    const full = 4 * protein + 4 * carbs + 9 * fat;
+    const lean = full - 4 * (fiber ?? 0); // labels may deduct fibre
+    if (full > 0) {
+      const lo = lean * 0.92;
+      const hi = full * 1.08;
+      if (calories === null || calories < lo || calories > hi) {
+        calories = full;
+        confidence.calories = OFF_CHECK;
+      }
+    }
+  } else if (calories === null) {
+    confidence.calories = 0;
+  }
 
   return {
     id: null,
@@ -57,15 +96,17 @@ function offProductToFood(p: Record<string, unknown>, barcode: string) {
     servingSize: hasServing ? servingQty : 100,
     servingUnit,
     calories: Math.round(calories ?? 0),
-    protein: round(pick("proteins")) ?? 0,
-    carbs: round(pick("carbohydrates")) ?? 0,
-    fat: round(pick("fat")) ?? 0,
-    saturatedFat: round(pick("saturated-fat")),
-    fiber: round(pick("fiber")),
-    sugar: round(pick("sugars")),
+    protein: round(protein) ?? 0,
+    carbs: round(carbs) ?? 0,
+    fat: round(fat) ?? 0,
+    saturatedFat: round(saturatedFat),
+    fiber: round(fiber),
+    sugar: round(sugar),
     sodium: sodium === null ? null : Math.round(sodium * 1000), // mg
     source: "openfoodfacts",
     externalId: barcode,
+    /** Review-form hints: fields the row's own data does not support well. */
+    confidence,
   };
 }
 
