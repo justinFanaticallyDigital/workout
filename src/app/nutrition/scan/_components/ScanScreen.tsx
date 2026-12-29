@@ -109,21 +109,23 @@ export default function ScanScreen({ mealId, mealName, role, parentId, parentNam
       setLookup(value);
       setBusy(true);
       let prefill: ScanPrefill | null = null;
+      let prefillConfidence: Partial<Record<string, number>> | null = null;
       let existingId: string | null = null;
       try {
         const res = await fetch(`/api/nutrition/foods?barcode=${encodeURIComponent(value)}`);
         if (res.ok) {
-          const d = (await res.json()) as { foods?: (ScanPrefill & { id?: string | null })[]; source?: string };
+          const d = (await res.json()) as { foods?: (ScanPrefill & { id?: string | null; confidence?: Partial<Record<string, number>> })[]; source?: string };
           const f = d.foods?.[0];
           if (f) {
             prefill = { name: f.name, brand: f.brand, servingSize: f.servingSize, servingUnit: f.servingUnit, calories: f.calories, fat: f.fat, saturatedFat: f.saturatedFat, carbs: f.carbs, fiber: f.fiber, sugar: f.sugar, protein: f.protein, sodium: f.sodium };
             if (d.source === "local" && f.id) existingId = f.id;
+            else if (f.confidence) prefillConfidence = f.confidence;
           }
         }
       } catch {
         /* offline or lookup failed — the form opens empty with the code kept */
       }
-      saveScan({ image: null, mediaType: null, mealId, role, parentId, parentName, barcode: value, prefill, existingId, back });
+      saveScan({ image: null, mediaType: null, mealId, role, parentId, parentName, barcode: value, prefill, prefillConfidence, existingId, back });
       router.push("/nutrition/scan/review");
     },
     [mealId, role, parentId, parentName, back, router],

@@ -36,6 +36,8 @@ const SYSTEM = `You read photos of packaged-food nutrition labels and transcribe
 
 Rules:
 - Report values for ONE serving as printed on the label (not per container, and not per 100 g unless that is the serving).
+- Labels often have two or more value columns: per serving and per container, two serving sizes ("2/3 cup (65g)" and "1 oz (28g)"), or per 100 g and per serving. Use the column of the serving named on the "Serving size" line — normally the first value column — and take servingSize and EVERY nutrient from that same column. Never mix columns.
+- Rows are aligned by position; when the print is skewed, match each nutrient name to the number on its own row, not the one above or below.
 - Units: calories in kcal; fat, saturatedFat, carbs, fiber, sugar and protein in grams; sodium in milligrams.
 - servingSize is the metric amount in the serving line with servingUnit "g" or "ml" (for "2 tbsp (32g)" use 32 and "g"). When only a count is printed, use the count and the unit word (1 and "bar").
 - name is the product name when visible, otherwise a short generic description. brand is the brand when visible, otherwise "".
