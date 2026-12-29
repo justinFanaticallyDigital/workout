@@ -10,6 +10,8 @@ export interface FoodView {
   brand: string | null;
   servingSize: number;
   servingUnit: string;
+  /** Grams in one serving (count / volume foods); null = unknown. */
+  servingGrams: number | null;
   calories: number;
   protein: number;
   carbs: number;
@@ -90,6 +92,7 @@ interface RawFood {
   brand: string | null;
   servingSize: unknown;
   servingUnit: string;
+  servingGrams?: unknown;
   calories: unknown;
   protein: unknown;
   carbs: unknown;
@@ -128,6 +131,7 @@ export function toFoodView(f: RawFood): FoodView {
     brand: f.brand,
     servingSize: num(f.servingSize),
     servingUnit: f.servingUnit,
+    servingGrams: f.servingGrams == null ? null : num(f.servingGrams) || null,
     calories: num(f.calories),
     protein: num(f.protein),
     carbs: num(f.carbs),

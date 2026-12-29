@@ -103,8 +103,9 @@ export default function MealBuilder({ meal: initial, templates, backHref, backLa
     await commitItems(items);
     setQtyIdx(idx);
   };
-  const setQty = async (idx: number, quantity: number, unit: string | null) => {
-    const items = meal.items.map((it, i) => (i === idx ? mkItem(it.food, quantity, it.role, unit) : it));
+  /** `food` may be a fresh row (serving weight saved, or an owned copy of a shared row): the item follows it. */
+  const setQty = async (idx: number, quantity: number, unit: string | null, food: FoodView) => {
+    const items = meal.items.map((it, i) => (i === idx ? mkItem(food, quantity, it.role, unit) : it));
     setQtyIdx(null);
     await commitItems(items);
   };
@@ -283,7 +284,7 @@ export default function MealBuilder({ meal: initial, templates, backHref, backLa
       </StickyBar>
 
       <FoodPickerSheet open={picker !== null} onClose={() => setPicker(null)} onPick={onPickFood} title={picker?.replaceIdx !== null && picker?.replaceIdx !== undefined ? "Swap food" : picker?.role ? `Pick ${SLOT_LABEL[picker.role] ?? picker.role}` : "Add ingredient"} />
-      <QtySheet open={qtyItem !== null} onClose={() => setQtyIdx(null)} food={qtyItem?.food ?? null} quantity={qtyItem?.quantity ?? 1} unit={qtyItem?.unit ?? null} onSave={(q, u) => (qtyIdx !== null ? setQty(qtyIdx, q, u) : undefined)} />
+      <QtySheet open={qtyItem !== null} onClose={() => setQtyIdx(null)} food={qtyItem?.food ?? null} quantity={qtyItem?.quantity ?? 1} unit={qtyItem?.unit ?? null} onSave={(q, u, f) => (qtyIdx !== null ? setQty(qtyIdx, q, u, f) : undefined)} />
       <TemplateSheet open={templateOpen} onClose={() => setTemplateOpen(false)} templates={templates} currentId={meal.templateId} onPick={onPickTemplate} />
       <Sheet open={menuItem !== null} onClose={() => setMenuIdx(null)} title={menuItem?.food.name ?? ""}>
         {menuItem && menuIdx !== null && (
